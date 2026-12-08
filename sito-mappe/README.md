@@ -7,9 +7,11 @@ Sito con mappa interattiva e quadri orari della rete, generato dal GTFS. È un u
 
 - **Elenco linee per comune** (il comune con più passaggi della linea) con ricerca per linea o fermata e numero di corse nel giorno scelto.
 - **Giorno**: si sceglie una data; linee, corse e partenze seguono i calendari.
-- **Calendari**: non si usano `calendar.txt` e `calendar_dates.txt` del GTFS (nessuna eccezione), ma quelli impostati
-  in `CALENDARI` in testa a `build_data.py`:
-  - `udr6_10` *Feriale (lunedì–sabato)*: dal lunedì al sabato, dal 30/11/2026 all'08/06/2027.
+- **Calendari**: si usano `calendar.txt` e le eccezioni di `calendar_dates.txt` del GTFS (`exception_type` 1 =
+  corse aggiunte in quella data, 2 = corse soppresse: la data sparisce dal giorno scelto e il quadro orario
+  riporta «Non si effettua: …»). `CALENDARI` in testa a `build_data.py` dà le etichette (se i giorni coincidono
+  con `calendar.txt`; altrimenti l'etichetta nasce dai giorni, es. «Lunedì–Venerdì», «Domenica e festivi») e serve
+  da riserva solo se un calendario di `calendar.txt` non indica giorni della settimana.
 - **Mappa** (sfondi Esri: stradale, topografica, grigio chiaro, satellite): percorsi della linea con frecce del
   senso di marcia, capolinea P/A, varianti di percorso evidenziabili, filtro per zone, schermo intero, stampa.
 - **Quadro orario** per calendario e direzione, con fermate principali o tutte; clic su una corsa per vederla
