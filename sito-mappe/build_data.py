@@ -37,10 +37,16 @@ TITOLO = "Rete bus UdR 6"
 # Vuoto = sito con i soli orari programmati.
 REALTIME = "https://udr-realtime.antonini1971.workers.dev"
 
-# etichette dei calendari: valgono se i giorni della settimana coincidono con calendar.txt; giorni (0 = lunedì) e
-# validità servono solo se calendar.txt non indica giorni. In ogni caso si applicano le eccezioni di calendar_dates.txt.
+# etichette dei calendari, dal codice finale del service_id (udrN_10 -> "10"). Le date in cui vale ogni calendario
+# vengono sempre dal GTFS (calendar.txt e calendar_dates.txt); un codice non elencato prende l'etichetta dai giorni.
 CALENDARI = {
-    "udr6_10": ("Feriale (lunedì–sabato)", {0, 1, 2, 3, 4, 5}, "20261130", "20270608"),  # GTFS V4/V5
+    "10": "Feriale scolastico",
+    "11": "Feriale non scolastico",
+    "12": "Feriale ridotto",
+    "20": "Sabato scolastico",
+    "21": "Sabato non scolastico",
+    "30": "Festivo",
+    "42": "24 e 31 dicembre",
 }
 
 # località scritte in testa al nome fermata ("FARA SABINA / Via Roma") con la grafia estesa;
@@ -254,28 +260,26 @@ def build(zpath, inizio="00000000", fine="99999999"):
         v.sort(key=lambda r: int(r["stop_sequence"]))
     trips = [t for t in trips if st_by_trip.get(t["trip_id"])]
 
-    # ---- calendari: calendar.txt del GTFS (o CALENDARI se un calendario non ha giorni della settimana),
-    # poi le eccezioni di calendar_dates.txt (1 = corse aggiunte in quella data, 2 = corse soppresse)
+    # ---- calendari: date di servizio di ogni service_id dal GTFS. calendar.txt dà i giorni della settimana tra
+    # start_date ed end_date; poi le eccezioni di calendar_dates.txt (1 = corse aggiunte in quella data, 2 = corse
+    # soppresse). Un calendario con i giorni tutti a 0, o assente da calendar.txt, vale solo nelle date aggiunte da
+    # calendar_dates.txt: è il caso dei GTFS in cui ogni giorno indica il calendario da usare. Una data che non ha
+    # calendari con corse (es. un calendario indicato in calendar_dates.txt ma senza corse) resta senza corse.
+    for t in trips:
+        t["service_id"] = t["service_id"].strip()
     cal = {c["service_id"].strip(): c for c in read(zf, "calendar.txt")}
     eccezioni = defaultdict(dict)
     for c in read(zf, "calendar_dates.txt"):
         eccezioni[c["service_id"].strip()][c["date"].strip()] = c["exception_type"].strip()
     giorni_gtfs = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
     servizi = {}
-    for svc in sorted(set(cal) | set(eccezioni) | set(CALENDARI), key=lambda s: (s not in CALENDARI, s)):
-        label, wd, dal, al = CALENDARI.get(svc, (None, set(), None, None))
-        c = cal.get(svc)
-        if c and any(c.get(g, "0").strip() == "1" for g in giorni_gtfs):
-            wd_gtfs = {i for i, g in enumerate(giorni_gtfs) if c.get(g, "0").strip() == "1"}
-            if wd_gtfs != wd:  # l'etichetta di CALENDARI vale solo se i giorni coincidono
-                label = None
-            wd, dal, al = wd_gtfs, c["start_date"].strip(), c["end_date"].strip()
-        elif c is not None and svc not in CALENDARI:
-            dal = al = None  # calendario senza giorni: valgono solo le date aggiunte
+    for svc in sorted({t["service_id"] for t in trips}):
+        c = cal.get(svc) or {}
+        wd = {i for i, g in enumerate(giorni_gtfs) if c.get(g, "0").strip() == "1"}
         base = set()
-        if dal and al:
-            d = datetime.datetime.strptime(dal, "%Y%m%d").date()
-            end = datetime.datetime.strptime(al, "%Y%m%d").date()
+        if wd:
+            d = datetime.datetime.strptime(c["start_date"].strip(), "%Y%m%d").date()
+            end = datetime.datetime.strptime(c["end_date"].strip(), "%Y%m%d").date()
             while d <= end:
                 if d.weekday() in wd:
                     base.add(ymd(d))
@@ -288,12 +292,13 @@ def build(zpath, inizio="00000000", fine="99999999"):
             continue
         # date soppresse che cadrebbero nel calendario: nel quadro orario "Non si effettua: …"
         esclusi = sorted(d for d in soppresse if d in base and ds[0] <= d <= ds[-1])
-        if not label:
-            label = service_label(wd or {datetime.datetime.strptime(d, "%Y%m%d").weekday() for d in ds})
+        label = CALENDARI.get(svc.rsplit("_", 1)[-1]) or service_label(
+            wd or {datetime.datetime.strptime(d, "%Y%m%d").weekday() for d in ds})
+        low = label.lower()
         servizi[svc] = {"label": label, "dal": ds[0], "al": ds[-1], "esclusi": esclusi,
-                        "date": ds, "giorni": len(ds), "scol": "scolastic" in label.lower()}
-    used_svc = [s for s in servizi if any(t["service_id"] == s for t in trips)]
-    servizi = {s: servizi[s] for s in used_svc}
+                        "date": ds, "giorni": len(ds), "solo_date": not wd,
+                        "scol": "scolastic" in low and "non scolastic" not in low}
+    used_svc = list(servizi)
     labels = Counter(v["label"] for v in servizi.values())
     for s, v in servizi.items():  # due calendari con la stessa etichetta: si distinguono col codice
         if labels[v["label"]] > 1:
